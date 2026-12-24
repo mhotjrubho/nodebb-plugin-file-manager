@@ -1,8 +1,11 @@
 {
   "name": "nodebb-plugin-file-manager",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Windows Explorer-style NodeBB file manager with RTL layout, session unlock, trusted-manager bootstrap and CodeMirror",
   "main": "library.js",
+  "scripts": {
+    "test": "node --test"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",

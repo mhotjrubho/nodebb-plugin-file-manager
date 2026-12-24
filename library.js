@@ -7,14 +7,13 @@ const path = require('path');
 const routeHelpers = require.main.require('./src/routes/helpers');
 const controllerHelpers = require.main.require('./src/controllers/helpers');
 const user = require.main.require('./src/user');
-const meta = require.main.require('./src/meta');
 const winston = require.main.require('winston');
 const upload = require.main.require('./src/middleware/multer');
 const FileManager = require('./lib/file-manager');
 const Extra = require('./lib/file-manager-extra');
+const Store = require('./lib/store');
 
 const plugin = {};
-const PLUGIN_ID = 'nodebb-plugin-file-manager';
 const MAX_ALLOWED_USERS = 100;
 const FM_PASSWORD_MIN_LENGTH = 12;
 const FM_PASSWORD_MAX_LENGTH = 256;
@@ -23,21 +22,6 @@ const FM_PASSWORD_MAX_ATTEMPTS = 5;
 const FM_SESSION_TTL_MS = 15 * 60 * 1000;
 const passwordFailures = new Map();
 const BOOTSTRAP_SECRET_FILE = path.join(os.homedir(), '.nodebb-file-manager-bootstrap');
-let settingsWriteQueue = Promise.resolve();
-
-async function getPluginSettings() {
-    const settings = await meta.settings.get(PLUGIN_ID);
-    return settings && typeof settings === 'object' ? settings : {};
-}
-
-async function updatePluginSettings(patch) {
-    const write = settingsWriteQueue.then(async () => {
-        const current = await getPluginSettings();
-        await meta.settings.set(PLUGIN_ID, { ...current, ...patch });
-    });
-    settingsWriteQueue = write.catch(() => {});
-    await write;
-}
 
 async function deriveFileManagerPassword(password, salt) {
     return new Promise((resolve, reject) => {
@@ -50,16 +34,7 @@ async function deriveFileManagerPassword(password, salt) {
     });
 }
 
-async function getFileManagerCredentials() {
-    const settings = await getPluginSettings();
-    return settings.credentials && typeof settings.credentials === 'object' ? settings.credentials : {};
-}
-
-async function verifyFileManagerPassword(uid, password) {
-    const credentials = await getFileManagerCredentials();
-    const record = credentials[String(uid)];
-    if (!record || typeof record.salt !== 'string' || typeof record.hash !== 'string') return false;
-
+async function verifyFileManagerPassword(record, password) {
     const salt = Buffer.from(record.salt, 'hex');
     const expected = Buffer.from(record.hash, 'hex');
     if (salt.length !== 16 || expected.length !== 64) return false;
@@ -68,27 +43,17 @@ async function verifyFileManagerPassword(uid, password) {
     return crypto.timingSafeEqual(actual, expected);
 }
 
-async function getAllowedUsers() {
-    const settings = await getPluginSettings();
-    return Array.isArray(settings.allowedUsers) ? settings.allowedUsers : [];
-}
-
-async function getFileManagerAdmins() {
-    const settings = await getPluginSettings();
-    return Array.isArray(settings.managerAdmins) ? settings.managerAdmins.map(String) : [];
+async function getRole(uid) {
+    if (!uid || uid < 1) return null;
+    const [bootstrapped, allowed] = await Promise.all([Store.isBootstrapManager(uid), Store.getAccess()]);
+    if (bootstrapped) return 'admin';
+    const entry = allowed.find(item => item.uid === String(uid));
+    if (!entry) return null;
+    return entry.role === 'manager' ? 'admin' : entry.role;
 }
 
 async function isFileManagerAdmin(uid) {
-    if (!uid || uid < 1) return false;
-    const [admins, allowed] = await Promise.all([getFileManagerAdmins(), getAllowedUsers()]);
-    return admins.includes(String(uid)) || allowed.some(item => String(item.uid) === String(uid) && item.role === 'manager');
-}
-
-async function getRole(uid) {
-    if (await isFileManagerAdmin(uid)) return 'admin';
-    const allowed = await getAllowedUsers();
-    const entry = allowed.find(item => String(item.uid) === String(uid));
-    return entry && ['viewer', 'editor'].includes(entry.role) ? entry.role : null;
+    return await getRole(uid) === 'admin';
 }
 
 async function isAdministrator(req) {
@@ -146,7 +111,7 @@ async function saveAllowedUsers(input) {
     }
 
     const allowedUsers = Array.from(unique.values());
-    await updatePluginSettings({ allowedUsers });
+    await Store.setAccess(allowedUsers);
     return allowedUsers;
 }
 
@@ -250,10 +215,9 @@ plugin.addRoutes = function ({ router, middleware, helpers }) {
             const uid = String(req.uid);
             const now = Date.now();
             const supplied = req.headers['x-file-manager-password'];
-            const credentials = await getFileManagerCredentials();
-            const record = credentials[uid];
+            const record = await Store.getCredential(uid);
 
-            if (!record || typeof record.salt !== 'string' || typeof record.hash !== 'string') {
+            if (!record) {
                 return deny(res, 403, 'טרם הוגדרה לך סיסמת מנהל קבצים. הגדר אותה לפני הכניסה למנהל הקבצים.');
             }
 
@@ -288,7 +252,7 @@ plugin.addRoutes = function ({ router, middleware, helpers }) {
                 attempts = { count: 0, startedAt: now, lockedUntil: 0 };
             }
 
-            const valid = await verifyFileManagerPassword(uid, supplied);
+            const valid = await verifyFileManagerPassword(record, supplied);
             if (!valid) {
                 attempts.count += 1;
                 if (attempts.count >= FM_PASSWORD_MAX_ATTEMPTS) {
@@ -356,12 +320,9 @@ plugin.addRoutes = function ({ router, middleware, helpers }) {
             error.status = 401;
             throw error;
         }
-        const managerAdmins = await getFileManagerAdmins();
         const uid = String(req.uid);
-        if (!managerAdmins.includes(uid)) {
-            managerAdmins.push(uid);
-            await updatePluginSettings({ managerAdmins });
-        }
+        await Store.addBootstrapManager(uid);
+        await Store.removeLegacySettings();
         winston.info('[file-manager:audit] Bootstrap manager authorized uid ' + uid);
         return { success: true, role: 'admin' };
     });
@@ -374,10 +335,9 @@ plugin.addRoutes = function ({ router, middleware, helpers }) {
     }));
 
     get('/api/v3/plugins/file-manager/credentials/status', [managerIdentity], async req => {
-        const credentials = await getFileManagerCredentials();
-        const record = credentials[String(req.uid)];
+        const record = await Store.getCredential(req.uid);
         return {
-            configured: Boolean(record && record.salt && record.hash),
+            configured: Boolean(record),
             updatedAt: record && record.updatedAt ? record.updatedAt : null
         };
     });
@@ -401,13 +361,11 @@ plugin.addRoutes = function ({ router, middleware, helpers }) {
 
         const salt = crypto.randomBytes(16);
         const hash = await deriveFileManagerPassword(password, salt);
-        const credentials = await getFileManagerCredentials();
-        credentials[String(req.uid)] = {
+        await Store.setCredential(req.uid, {
             salt: salt.toString('hex'),
             hash: hash.toString('hex'),
             updatedAt: new Date().toISOString()
-        };
-        await updatePluginSettings({ credentials });
+        });
         passwordFailures.delete(String(req.uid) + ':' + String(req.ip || 'unknown'));
         winston.info('[file-manager:audit] File Manager password configured for uid ' + req.uid);
         return { success: true, configured: true };
@@ -420,9 +378,7 @@ plugin.addRoutes = function ({ router, middleware, helpers }) {
             error.status = 400;
             throw error;
         }
-        const credentials = await getFileManagerCredentials();
-        delete credentials[uid];
-        await updatePluginSettings({ credentials });
+        await Store.deleteCredential(uid);
         for (const key of passwordFailures.keys()) {
             if (key.startsWith(uid + ':')) passwordFailures.delete(key);
         }
@@ -438,11 +394,14 @@ plugin.addRoutes = function ({ router, middleware, helpers }) {
 
     // Access management is administrator-only. Search returns only public profile fields.
     get('/api/v3/plugins/file-manager/access', [adminOnly, requireFileManagerPassword], async () => {
-        const allowed = await getAllowedUsers();
+        const allowed = await Store.getAccess();
         const uids = allowed.map(item => Number(item.uid));
         const users = uids.length ? await user.getUsersWithFields(uids, ['uid', 'username', 'userslug', 'picture'], 0) : [];
         const byUid = new Map(users.filter(Boolean).map(item => [String(item.uid), item]));
-        const credentials = await getFileManagerCredentials();
+        const configured = new Set();
+        await Promise.all(allowed.map(async item => {
+            if (await Store.getCredential(item.uid)) configured.add(item.uid);
+        }));
         return {
             users: allowed.map(item => {
                 const profile = byUid.get(String(item.uid));
@@ -452,7 +411,7 @@ plugin.addRoutes = function ({ router, middleware, helpers }) {
                     userslug: profile.userslug,
                     picture: profile.picture,
                     role: item.role,
-                    hasPassword: Boolean(credentials[String(item.uid)])
+                    hasPassword: configured.has(item.uid)
                 } : null;
             }).filter(Boolean)
         };

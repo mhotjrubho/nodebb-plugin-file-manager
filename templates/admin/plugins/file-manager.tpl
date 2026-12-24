@@ -1,27 +1,18 @@
 <div class="file-manager-page" dir="rtl" lang="he">
-    <header class="fm-topbar">
-        <div class="fm-brand">
-            <span class="fm-brand-icon"><i class="fa fa-folder-open" aria-hidden="true"></i></span>
-            <div class="fm-brand-copy">
-                <h1>מנהל הקבצים</h1>
-                <p>סביבת ניהול קבצים מאובטחת של NodeBB</p>
-            </div>
-        </div>
-        <div class="fm-topbar-actions">
-            <span id="fm-vault-status" class="fm-vault-status is-warning">בודק מצב אבטחה…</span>
-            <button class="fm-btn fm-btn-light" id="fm-vault-open" type="button"><i class="fa fa-key" aria-hidden="true"></i> הגדרת סיסמה</button>
-            <button class="fm-btn fm-btn-light" id="fm-access-open" type="button" hidden><i class="fa fa-users" aria-hidden="true"></i> משתמשים מורשים</button>
-            <span class="fm-role-label" id="fm-role-label">בודק הרשאות…</span>
-        </div>
-    </header>
-
     <main class="fm-explorer-window">
-        <div class="fm-tab-strip" aria-label="כרטיסיית סייר הקבצים">
-            <div class="fm-tab-active" role="tab" aria-selected="true">
-                <i class="fa fa-folder-open" aria-hidden="true"></i>
+        <header class="fm-titlebar">
+            <h1 class="fm-title">מנהל הקבצים</h1>
+            <div class="fm-tab-active">
+                <i class="fa fa-folder" aria-hidden="true"></i>
                 <span id="fm-tab-title">תיקיית NodeBB</span>
             </div>
-        </div>
+            <div class="fm-titlebar-actions">
+                <span class="fm-role-label" id="fm-role-label">בודק הרשאות…</span>
+                <span id="fm-vault-status" class="fm-vault-status is-warning">בודק מצב אבטחה…</span>
+                <button class="fm-btn fm-btn-light" id="fm-access-open" type="button" hidden>משתמשים מורשים</button>
+                <button class="fm-btn fm-btn-light" id="fm-vault-open" type="button">הגדרת סיסמה</button>
+            </div>
+        </header>
         <section class="fm-ribbon">
             <div class="fm-ribbon-actions">
                 <div class="fm-command-group">
@@ -44,13 +35,11 @@
                     <button class="fm-address-nav" id="fm-history-back" type="button" title="חזרה לתיקייה הקודמת" aria-label="חזרה לתיקייה הקודמת" disabled><i class="fa fa-arrow-right" aria-hidden="true"></i></button>
                     <button class="fm-address-nav" id="fm-history-forward" type="button" title="מעבר לתיקייה הבאה" aria-label="מעבר לתיקייה הבאה" disabled><i class="fa fa-arrow-left" aria-hidden="true"></i></button>
                     <button class="fm-address-up" id="fm-up" type="button" title="תיקיית אב" aria-label="תיקיית אב"><i class="fa fa-arrow-up" aria-hidden="true"></i></button>
-                    <span class="fm-address-icon"><i class="fa fa-folder" aria-hidden="true"></i></span>
-                    <span class="fm-address-label">נתיב:</span>
-                    <span id="fm-breadcrumb" class="fm-ltr" dir="ltr">/</span>
+                    <nav id="fm-breadcrumb" class="fm-breadcrumb" dir="ltr" aria-label="נתיב התיקייה"></nav>
                 </div>
                 <div class="fm-search-box fm-explorer-search">
                     <i class="fa fa-search" aria-hidden="true"></i>
-                    <input id="fm-search-input" type="search" placeholder="חיפוש בתיקייה ובתיקיות המשנה" autocomplete="off">
+                    <input id="fm-search-input" type="search" placeholder="חיפוש בתיקייה זו" autocomplete="off">
                     <button id="fm-search-clear" type="button" title="ניקוי חיפוש" aria-label="ניקוי חיפוש"><i class="fa fa-times" aria-hidden="true"></i></button>
                     <button class="fm-search-submit" id="fm-search" type="button">חיפוש</button>
                 </div>
@@ -69,32 +58,22 @@
         <div class="fm-workspace-grid" id="fm-workspace-grid">
             <aside class="fm-navigation">
                 <div class="fm-nav-section">
-                    <div class="fm-nav-heading"><i class="fa fa-star" aria-hidden="true"></i> גישה מהירה</div>
+                    <div class="fm-nav-heading">גישה מהירה</div>
                     <button class="fm-nav-button is-active" type="button" data-path=""><i class="fa fa-home" aria-hidden="true"></i><span>תיקיית NodeBB</span></button>
                     <button class="fm-nav-button" type="button" data-path="public"><i class="fa fa-globe" aria-hidden="true"></i><span>קבצים ציבוריים</span></button>
                     <button class="fm-nav-button" type="button" data-path="public/uploads"><i class="fa fa-cloud-upload-alt" aria-hidden="true"></i><span>העלאות</span></button>
                 </div>
                 <div class="fm-nav-section" data-admin-only>
-                    <div class="fm-nav-heading"><i class="fa fa-server" aria-hidden="true"></i> תיקיות מערכת</div>
+                    <div class="fm-nav-heading">תיקיות מערכת</div>
                     <button class="fm-nav-button" type="button" data-path="src"><i class="fa fa-code" aria-hidden="true"></i><span>src</span></button>
                     <button class="fm-nav-button" type="button" data-path="plugins"><i class="fa fa-puzzle-piece" aria-hidden="true"></i><span>plugins</span></button>
                     <button class="fm-nav-button" type="button" data-path="node_modules"><i class="fa fa-cubes" aria-hidden="true"></i><span>node_modules</span></button>
                 </div>
-                <div class="fm-nav-footer">
-                    <i class="fa fa-shield-alt" aria-hidden="true"></i>
-                    <span>גישה לפי הרשאות אישיות</span>
-                </div>
             </aside>
 
             <section class="fm-file-pane">
-                <div class="fm-pane-heading">
-                    <div>
-                        <strong>תוכן התיקייה</strong>
-                        <span id="fm-current-path" class="fm-current-path fm-ltr" dir="ltr">/</span>
-                    </div>
-                </div>
                 <div class="fm-list-heading">
-                    <span>שם</span><span>סוג</span><span>גודל</span><span>תאריך שינוי</span><span>פעולות</span>
+                    <span>שם</span><span>תאריך שינוי</span><span>סוג</span><span>גודל</span><span class="fm-visually-hidden">פעולות</span>
                 </div>
                 <div id="fm-file-list" class="fm-file-list">
                     <div class="fm-empty"><i class="fa fa-folder-open" aria-hidden="true"></i><strong>טוען קבצים ותיקיות</strong><span>מתחבר לסביבת NodeBB…</span></div>
@@ -117,9 +96,9 @@
                 </div>
                 <div class="fm-editor-toolbar">
                     <span class="fm-editor-language" id="fm-editor-language">עורך קוד</span>
-                    <span class="fm-editor-hint">Ctrl + S לשמירה · Ctrl + F לחיפוש</span>
+                    <span class="fm-editor-hint"><bdi>Ctrl+S</bdi> לשמירה · <bdi>Ctrl+F</bdi> לחיפוש</span>
                 </div>
-                <div class="fm-editor-host" id="fm-editor-host">
+                <div class="fm-editor-host" id="fm-editor-host" dir="ltr">
                     <textarea id="fm-editor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="תוכן קובץ לעריכה"></textarea>
                 </div>
                 <div class="fm-editor-footer">
@@ -137,10 +116,6 @@
             </section>
 
             <aside class="fm-preview-panel">
-                <div class="fm-preview-heading">
-                    <div><i class="fa fa-eye" aria-hidden="true"></i><strong>תצוגה מקדימה</strong></div>
-                    <span class="fm-preview-caption">פרטי הפריט הנבחר</span>
-                </div>
                 <div class="fm-preview-file-heading">
                     <span class="fm-preview-file-icon"><i class="fa fa-file" aria-hidden="true"></i></span>
                     <div><strong id="fm-preview-title">לא נבחר קובץ</strong><small id="fm-preview-meta"></small></div>
@@ -156,15 +131,7 @@
             </aside>
         </div>
         <footer class="fm-statusbar">
-            <div class="fm-statusbar-location">
-                <i class="fa fa-folder-open" aria-hidden="true"></i>
-                <span id="fm-status-path" dir="ltr">/</span>
-            </div>
-            <div class="fm-statusbar-details">
-                <span id="fm-item-count">— פריטים</span>
-                <span class="fm-statusbar-divider"></span>
-                <span>מנהל הקבצים של NodeBB</span>
-            </div>
+            <span id="fm-item-count">— פריטים</span>
             <div class="fm-statusbar-view">
                 <button id="fm-view-list" class="is-active" type="button" title="תצוגת פרטים" aria-label="תצוגת פרטים"><i class="fa fa-list" aria-hidden="true"></i></button>
                 <button id="fm-view-grid" type="button" title="תצוגת סמלים" aria-label="תצוגת סמלים"><i class="fa fa-th-large" aria-hidden="true"></i></button>
