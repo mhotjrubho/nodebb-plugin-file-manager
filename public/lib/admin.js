@@ -1,6 +1,6 @@
 'use strict';
 
-define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequire) {
+define('admin/plugins/file-manager', ['api'], function (api) {
     const state = {
         path: '',
         homePath: '',
@@ -68,6 +68,21 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
         if (iconName) node.appendChild(fa(iconName));
         node.appendChild(document.createTextNode(text));
         node.addEventListener('click', event => { event.stopPropagation(); handler(event); });
+        return node;
+    }
+
+    function makeIconButton(text, iconName, handler, danger) {
+        const node = makeButton('', iconName, handler, danger);
+        node.classList.add('is-icon');
+        node.title = text;
+        node.setAttribute('aria-label', text);
+        return node;
+    }
+
+    // Latin values keep their own order inside the right-to-left row.
+    function isolated(text) {
+        const node = document.createElement('bdi');
+        node.textContent = text;
         return node;
     }
 
@@ -321,7 +336,7 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
 
     function formatDate(value) {
         const parsed = new Date(value);
-        return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString('he-IL');
+        return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' });
     }
 
     function updateRoleUI() {
@@ -364,7 +379,7 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
     }
 
     function loadStaticUrl(relative) {
-        const prefix = (config.relative_path || '') + '/plugins/nodebb-plugin-file-manager/vendor/';
+        const prefix = (config.assetBaseUrl || (config.relative_path || '') + '/assets') + '/plugins/nodebb-plugin-file-manager/vendor/';
         return prefix + relative;
     }
 
@@ -378,35 +393,20 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
         document.head.appendChild(link);
     }
 
-    let codeMirrorPathConfigured = false;
-    let codeMirrorUseAbsoluteUrls = false;
-
-    function loadAmdModule(relative) {
-        if (!codeMirrorPathConfigured) {
-            // The injected AMD require is a context-local loader and has no config() method.
-            // Prefer RequireJS's global configuration API; use absolute static URLs as a
-            // compatible fallback for loaders that do not expose a global config function.
-            const configLoader = window.requirejs ||
-                (window.require && typeof window.require.config === 'function' ? window.require : null);
-
-            if (configLoader && typeof configLoader.config === 'function') {
-                const vendorRoot = loadStaticUrl('').replace(/\/$/, '');
-                configLoader.config({ paths: { 'fm-vendor': vendorRoot } });
-            } else {
-                codeMirrorUseAbsoluteUrls = true;
-            }
-            codeMirrorPathConfigured = true;
-        }
-
-        const moduleId = codeMirrorUseAbsoluteUrls ?
-            loadStaticUrl(relative).replace(/\.js$/, '') :
-            'fm-vendor/' + relative.replace(/\.js$/, '');
-
+    // NodeBB 4 bundles the admin panel with webpack, so there is no RequireJS loader
+    // to fetch the editor with. Plain scripts, loaded in order, share window.CodeMirror.
+    function loadScript(relative) {
+        const src = loadStaticUrl(relative);
         return new Promise((resolve, reject) => {
-            amdRequire([moduleId], module => resolve(module), error => {
-                const detail = error && (error.requireModules || error.message);
-                reject(new Error('טעינת רכיב העורך נכשלה (' + relative + '): ' + String(detail || 'שגיאת AMD')));
+            const script = document.createElement('script');
+            script.src = src;
+            script.async = false;
+            script.addEventListener('load', resolve);
+            script.addEventListener('error', () => {
+                script.remove();
+                reject(new Error('טעינת רכיב העורך נכשלה (' + relative + ')'));
             });
+            document.head.appendChild(script);
         });
     }
 
@@ -419,16 +419,14 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
                 'lib/codemirror.css',
                 'theme/material-darker.css',
                 'addon/fold/foldgutter.css',
-                'addon/dialog/dialog.css',
-                'addon/display/fullscreen.css'
+                'addon/dialog/dialog.css'
             ].forEach(loadCss);
 
-            const core = await loadAmdModule('lib/codemirror.js');
-            const CodeMirror = core && core.default ? core.default : core;
+            if (!window.CodeMirror) await loadScript('lib/codemirror.js');
+            const CodeMirror = window.CodeMirror;
             if (!CodeMirror || typeof CodeMirror.fromTextArea !== 'function') {
                 throw new Error('ספריית העורך נטענה אך אינה זמינה');
             }
-            window.CodeMirror = CodeMirror;
 
             const modules = [
                 'mode/xml/xml.js',
@@ -447,7 +445,6 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
                 'addon/edit/matchtags.js',
                 'addon/edit/closetag.js',
                 'addon/selection/active-line.js',
-                'addon/display/fullscreen.js',
                 'addon/fold/foldcode.js',
                 'addon/fold/foldgutter.js',
                 'addon/fold/brace-fold.js',
@@ -458,9 +455,7 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
                 'addon/comment/comment.js',
                 'addon/comment/continuecomment.js'
             ];
-            for (const modulePath of modules) {
-                await loadAmdModule(modulePath);
-            }
+            await Promise.all(modules.map(loadScript));
 
             state.editor = CodeMirror.fromTextArea($('fm-editor'), {
                 mode: 'text/plain',
@@ -485,6 +480,10 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
                     'Cmd-F': 'findPersistent',
                     'Ctrl-/': 'toggleComment',
                     'Cmd-/': 'toggleComment',
+                    'Esc': () => {
+                        if (!state.fullScreen) return window.CodeMirror.Pass;
+                        toggleFullScreen();
+                    },
                     'Tab': cm => {
                         if (cm.somethingSelected()) cm.indentSelection('add');
                         else cm.replaceSelection(' '.repeat(cm.getOption('indentUnit')), 'end');
@@ -584,6 +583,29 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
         updateHistoryButtons();
     }
 
+    function renderBreadcrumb() {
+        const nav = $('fm-breadcrumb');
+        nav.replaceChildren();
+        const parts = state.path.split('/').filter(Boolean);
+        const home = state.homePath.split('/').filter(Boolean).length;
+        const crumb = (text, target, current) => {
+            const node = document.createElement('button');
+            node.type = 'button';
+            node.className = 'fm-crumb';
+            node.textContent = text;
+            node.disabled = current;
+            if (current) node.setAttribute('aria-current', 'page');
+            node.addEventListener('click', () => load(target));
+            nav.appendChild(node);
+        };
+        if (!home) crumb('NodeBB', '', !parts.length);
+        parts.forEach((part, index) => {
+            if (index + 1 < home) return;
+            crumb(part, parts.slice(0, index + 1).join('/'), index === parts.length - 1);
+        });
+        nav.scrollLeft = nav.scrollWidth;
+    }
+
     async function load(folder, options) {
         state.path = folder || '';
         if (!options || !options.skipHistory) rememberPath(state.path);
@@ -591,9 +613,10 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
         const currentFolderName = folderSegments.length ?
             folderSegments[folderSegments.length - 1] : 'תיקיית NodeBB';
         $('fm-tab-title').textContent = currentFolderName;
-        $('fm-status-path').textContent = '/' + state.path;
         state.selectedItem = null;
-        $('fm-preview-title').textContent = 'תצוגה מקדימה';
+        state.previewRequestId += 1;
+        $('fm-workspace-grid').classList.remove('has-selection');
+        $('fm-preview-title').textContent = 'לא נבחר פריט';
         $('fm-preview-meta').textContent = '';
         $('fm-preview-image').hidden = true;
         $('fm-preview-content').replaceChildren();
@@ -601,8 +624,7 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
         $('fm-preview-empty').textContent = 'בחר קובץ כדי לראות פרטים או תצוגה מקדימה.';
         $('fm-preview-edit').hidden = true;
         document.querySelectorAll('.fm-nav-button').forEach(button => button.classList.toggle('is-active', button.dataset.path === state.path));
-        $('fm-current-path').textContent = '/' + state.path;
-        $('fm-breadcrumb').textContent = '/' + state.path;
+        renderBreadcrumb();
         $('fm-up').disabled = !state.path || state.path === state.homePath;
 
         const list = $('fm-file-list');
@@ -619,6 +641,7 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
 
         try {
             const result = await secureFileGet('/plugins/file-manager/list', { path: state.path });
+            if (!result) throw new Error('הגישה נעולה. לחץ על רענון והזן את המפתח האישי.');
             renderFiles(result.entries || []);
         } catch (error) {
             list.replaceChildren();
@@ -648,13 +671,22 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
     async function selectItem(item) {
         const previewRequestId = ++state.previewRequestId;
         state.selectedItem = item;
+        $('fm-workspace-grid').classList.add('has-selection');
         document.querySelectorAll('.fm-file-row.is-selected').forEach(row => row.classList.remove('is-selected'));
         const selectedPath = String(item.path || '');
         const row = Array.from(document.querySelectorAll('.fm-file-row')).find(node => node.dataset.path === selectedPath);
         if (row) row.classList.add('is-selected');
 
         $('fm-preview-title').textContent = item.name || selectedPath.split('/').pop();
-        $('fm-preview-meta').textContent = item.type === 'directory' ? 'תיקייה' : formatSize(item.size) + ' · ' + formatDate(item.modified);
+        $('fm-preview-meta').replaceChildren();
+        if (item.type === 'directory') {
+            $('fm-preview-meta').textContent = 'תיקייה';
+        } else {
+            [formatSize(item.size), item.modified && formatDate(item.modified)].filter(Boolean).forEach((text, index) => {
+                if (index) $('fm-preview-meta').append(' · ');
+                $('fm-preview-meta').append(isolated(text));
+            });
+        }
         $('fm-preview-content').replaceChildren();
         $('fm-preview-empty').hidden = true;
         $('fm-preview-image').hidden = true;
@@ -715,7 +747,7 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
         const list = $('fm-file-list');
         list.replaceChildren();
         list.classList.toggle('is-grid', state.viewMode === 'grid');
-        $('fm-item-count').textContent = String(entries.length);
+        $('fm-item-count').textContent = entries.length === 1 ? 'פריט אחד' : entries.length + ' פריטים';
 
         if (!entries.length) {
             const empty = document.createElement('div');
@@ -746,6 +778,7 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
             label.className = 'fm-file-name-label';
             label.dir = 'auto';
             label.textContent = item.name;
+            label.title = item.path;
             name.append(fileIconNode, label);
 
             const type = document.createElement('span');
@@ -755,33 +788,41 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
 
             const size = document.createElement('span');
             size.className = 'fm-file-meta';
-            size.textContent = formatSize(item.size);
+            size.appendChild(isolated(formatSize(item.size)));
 
             const modified = document.createElement('span');
             modified.className = 'fm-file-modified';
-            modified.textContent = formatDate(item.modified);
+            modified.appendChild(isolated(item.modified ? formatDate(item.modified) : '—'));
 
             const actions = document.createElement('div');
             actions.className = 'fm-file-actions';
             if (item.type === 'file') {
-                actions.appendChild(makeButton(state.canEdit ? 'עריכה' : 'צפייה', state.canEdit ? 'fa-edit' : 'fa-eye', () => openFile(item.path)));
-                if (state.canEdit && /\.zip$/i.test(item.name)) actions.appendChild(makeButton('חילוץ', 'fa-file-archive', () => extractZip(item.path)));
+                actions.appendChild(makeIconButton(state.canEdit ? 'עריכה' : 'צפייה', state.canEdit ? 'fa-edit' : 'fa-eye', () => openFile(item.path)));
+                if (state.canEdit && /\.zip$/i.test(item.name)) actions.appendChild(makeIconButton('חילוץ', 'fa-file-archive', () => extractZip(item.path)));
             }
             if (state.canEdit && (item.type === 'file' || item.type === 'directory')) {
-                actions.appendChild(makeButton('העתקה', 'fa-copy', () => copyMove(item, false)));
-                actions.appendChild(makeButton('העברה', 'fa-exchange-alt', () => copyMove(item, true)));
-                actions.appendChild(makeButton('שינוי שם', 'fa-pen', () => renameItem(item)));
-                actions.appendChild(makeButton('מחיקה', 'fa-trash-alt', () => removeItem(item), true));
+                actions.appendChild(makeIconButton('העתקה', 'fa-copy', () => copyMove(item, false)));
+                actions.appendChild(makeIconButton('העברה', 'fa-exchange-alt', () => copyMove(item, true)));
+                actions.appendChild(makeIconButton('שינוי שם', 'fa-pen', () => renameItem(item)));
+                actions.appendChild(makeIconButton('מחיקה', 'fa-trash-alt', () => removeItem(item), true));
             }
 
-            row.append(name, type, size, modified, actions);
-            row.addEventListener('click', () => selectItem(item));
+            row.append(name, modified, type, size, actions);
+            row.addEventListener('click', event => {
+                // Double-click is unreliable on touch screens, so a tap on a folder name opens it.
+                if (item.type === 'directory' && event.target.closest('.fm-file-name') &&
+                    window.matchMedia('(pointer: coarse)').matches) {
+                    load(item.path);
+                    return;
+                }
+                selectItem(item);
+            });
             row.addEventListener('dblclick', () => {
                 if (item.type === 'directory') load(item.path);
                 else if (item.type === 'file') openFile(item.path);
             });
             row.addEventListener('keydown', event => {
-                if (event.key === 'Enter') {
+                if (event.key === 'Enter' && event.target === row) {
                     if (item.type === 'directory') load(item.path);
                     else if (item.type === 'file') openFile(item.path);
                 }
@@ -1287,6 +1328,7 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
             const approved = await askConfirmation('סגירת העורך', 'יש שינויים שלא נשמרו. לסגור את העורך ולאבד אותם?', 'סגירה ללא שמירה');
             if (!approved) return;
         }
+        if (state.fullScreen) toggleFullScreen();
         $('fm-editor-panel').hidden = true;
         $('fm-workspace-grid').classList.remove('has-editor');
         state.editing = null;
@@ -1318,7 +1360,8 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
     function toggleFullScreen() {
         if (!state.editor) return;
         state.fullScreen = !state.fullScreen;
-        state.editor.setOption('fullScreen', state.fullScreen);
+        // Expand the whole panel, so saving and leaving full screen stay reachable.
+        $('fm-editor-panel').classList.toggle('is-fullscreen', state.fullScreen);
         $('fm-editor-fullscreen').classList.toggle('is-active', state.fullScreen);
         $('fm-editor-fullscreen').innerHTML = state.fullScreen ? '<i class="fa fa-compress" aria-hidden="true"></i>' : '<i class="fa fa-expand" aria-hidden="true"></i>';
         state.editor.refresh();
@@ -1410,7 +1453,7 @@ define('admin/plugins/file-manager', ['api', 'require'], function (api, amdRequi
         });
         $('fm-bootstrap-submit').addEventListener('click', submitBootstrapKey);
         $('fm-bootstrap-key').addEventListener('keydown', event => { if (event.key === 'Enter') submitBootstrapKey(); });
-        $('fm-vault-open').addEventListener('click', openVaultDialog);
+        $('fm-vault-open').addEventListener('click', () => openVaultDialog(false));
         $('fm-vault-save').addEventListener('click', saveVaultPassword);
         $('fm-vault-cancel').addEventListener('click', () => {
             if ($('fm-vault-dialog').dataset.required === 'true') return;
